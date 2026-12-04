@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>视译转录工具（纯浏览器版）</title>
+<style>
+  :root { --bg:#f5f7fb; --card:#fff; --ink:#1f2937; --muted:#6b7280;
+    --accent:#4f6ef7; --accent2:#7c5cf6; --border:#e5e7eb; --ok:#10b981; --err:#ef4444; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+    background:var(--bg); color:var(--ink); min-height:100vh; display:flex; flex-direction:column; }
+  header { padding:20px 32px; color:#fff; background:linear-gradient(120deg,var(--accent),var(--accent2)); }
+  header h1 { font-size:20px; font-weight:700; }
+  header p { font-size:13px; opacity:.85; margin-top:4px; }
+  main { flex:1; display:grid; grid-template-columns:1fr 1fr 1.3fr; gap:20px; padding:24px 32px; align-items:start; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:14px;
+    padding:20px; box-shadow:0 2px 10px rgba(0,0,0,.04); }
+  .step { display:flex; align-items:center; gap:10px; margin-bottom:16px; }
+  .step .num { width:26px; height:26px; border-radius:50%; flex-shrink:0; background:var(--accent);
+    color:#fff; font-size:14px; font-weight:700; display:flex; align-items:center; justify-content:center; }
+  .step h2 { font-size:16px; }
+  #drop { border:2px dashed #c7d2fe; border-radius:12px; padding:36px 16px; text-align:center;
+    cursor:pointer; transition:all .2s; color:var(--muted); }
+  #drop:hover, #drop.over { border-color:var(--accent); background:#eef2ff; color:var(--accent); }
+  #drop .icon { font-size:34px; margin-bottom:8px; }
+  #drop .hint { font-size:12px; margin-top:6px; }
+  #fileInfo { margin-top:14px; font-size:13px; background:#f0fdf4; border:1px solid #bbf7d0;
+    border-radius:8px; padding:10px 12px; display:none; }
+  #player { width:100%; margin-top:12px; display:none; }
+  .field { margin-bottom:18px; }
+  .field label { display:block; font-size:13px; font-weight:600; margin-bottom:8px; }
+  .seg { display:flex; border:1px solid var(--border); border-radius:10px; overflow:hidden; }
+  .seg button { flex:1; padding:10px 4px; border:none; background:#fff; cursor:pointer;
+    font-size:13px; color:var(--muted); transition:all .15s; border-right:1px solid var(--border); }
+  .seg button:last-child { border-right:none; }
+  .seg button.active { background:var(--accent); color:#fff; font-weight:600; }
+  .seg button small { display:block; font-size:11px; margin-top:2px; opacity:.8; }
+  select { width:100%; padding:10px 12px; border:1px solid var(--border); border-radius:10px;
+    font-size:14px; background:#fff; outline:none; }
+  select:focus { border-color:var(--accent); }
+  .range-row { display:flex; align-items:center; gap:10px; }
+  .range-row input { flex:1; accent-color:var(--accent); }
+  .range-row .val { min-width:52px; text-align:center; font-size:13px; font-weight:600; color:var(--accent); }
+  .check { display:flex; align-items:center; gap:8px; font-size:13px; cursor:pointer; }
+  .check input { accent-color:var(--accent); width:16px; height:16px; }
+  .tip { font-size:12px; color:var(--muted); margin-top:6px; line-height:1.5; }
+  #startBtn { width:100%; margin-top:6px; padding:13px; border:none; border-radius:10px;
+    background:linear-gradient(120deg,var(--accent),var(--accent2)); color:#fff; font-size:15px;
+    font-weight:700; cursor:pointer; transition:opacity .2s; }
+  #startBtn:disabled { opacity:.5; cursor:not-allowed; }
+  #status { margin-top:12px; font-size:13px; text-align:center; color:var(--muted); min-height:34px; line-height:1.5; }
+  #status.err { color:var(--err); } #status.ok { color:var(--ok); }
+  #dlbar { width:100%; height:6px; background:#e5e7eb; border-radius:3px; margin-top:8px; display:none; }
+  #dlbar > div { height:100%; width:0; border-radius:3px;
+    background:linear-gradient(90deg,var(--accent),var(--accent2)); transition:width .3s; }
+  #resultWrap { display:flex; flex-direction:column; min-height:420px; }
+  #empty { flex:1; display:flex; align-items:center; justify-content:center; color:#9ca3af;
+    font-size:14px; border:2px dashed var(--border); border-radius:12px; padding:40px; text-align:center; }
+  #text { flex:1; width:100%; min-height:340px; resize:vertical; display:none;
+    border:1px solid var(--border); border-radius:12px; padding:14px;
+    font-size:14px; line-height:1.8; outline:none; font-family:inherit; }
+  #text:focus { border-color:var(--accent); }
+  .result-bar { display:flex; gap:10px; margin-top:12px; align-items:center; flex-wrap:wrap; }
+  .btn { padding:9px 16px; border-radius:8px; border:1px solid var(--border); background:#fff;
+    font-size:13px; cursor:pointer; transition:all .15s; }
+  .btn:hover { border-color:var(--accent); color:var(--accent); }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  #meta { font-size:12px; color:var(--muted); margin-left:auto; }
+  #copied { color:var(--ok); font-size:13px; display:none; }
+  @media (max-width:960px) { main { grid-template-columns:1fr; } }
+  .promptbar { margin:20px 32px 0; }
+  #customPrompt {
+    width:100%; min-height:72px; resize:vertical; border:1px solid var(--border);
+    border-radius:10px; padding:12px 14px; font-size:14px; line-height:1.6;
+    font-family:inherit; outline:none;
+  }
+  #customPrompt:focus { border-color:var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>视译录音转录工具</h1>
+  <p>纯浏览器本地运行 · 无需服务器 · 保留语气词与口误 · 长停顿自动标注省略号</p>
+</header>
+<section class="card promptbar">
+  <div class="step"><span class="num">✎</span><h2>自定义转录要求（可选）</h2></div>
+  <textarea id="customPrompt" placeholder="用一两句话描述您的个性化转录需求，例如：&#10;· 人名术语对照：Mousso 译作「穆索」，telomere 译作「端粒」；&#10;· 语气词全部保留（嗯、呃、那个），重复和自我修正也照实转写；&#10;· 数字统一用阿拉伯数字记录。"></textarea>
+  <div class="tip">转录时会与内置的逐字转写要求合并后传给模型。请在上方选择明确的视译方向（E-C 或 C-E）以启用自定义要求；「自动检测」模式下该输入不生效。</div>
+</section>
+<main>
+  <section class="card">
+    <div class="step"><span class="num">1</span><h2>上传音频</h2></div>
+    <div id="drop">
+      <div class="icon">🎧</div>
+      <div>点击选择或拖拽音频文件到此处</div>
+      <div class="hint">支持 mp3 / m4a / wav / flac 等常见格式</div>
+    </div>
+    <input type="file" id="file" accept="audio/*" hidden>
+    <div id="fileInfo"></div>
+    <audio id="player" controls></audio>
+  </section>
+  <section class="card">
+    <div class="step"><span class="num">2</span><h2>转录设置</h2></div>
+    <div class="field">
+      <label>视译方向</label>
+      <div class="seg" id="direction">
+        <button data-v="zh" class="active">英译中 E-C<small>转写中文译文</small></button>
+        <button data-v="en">中译英 C-E<small>转写英文译文</small></button>
+        <button data-v="auto">自动检测<small>不确定源语时使用</small></button>
+      </div>
+    </div>
+    <div class="field">
+      <label>模型精度（首次使用需下载到浏览器）</label>
+      <select id="model">
+        <option value="onnx-community/whisper-small" selected>small — 均衡之选（约 250MB）</option>
+        <option value="onnx-community/whisper-large-v3-turbo">large-v3-turbo — 语气词保留最好（约 800MB，需 Chrome/Edge）</option>
+        <option value="onnx-community/whisper-base">base — 快速（约 80MB）</option>
+        <option value="onnx-community/whisper-tiny">tiny — 极快，精度较低（约 45MB）</option>
+      </select>
+      <div class="tip" id="gpuTip">正在检测浏览器加速能力…</div>
+    </div>
+    <div class="field">
+      <label>停顿判定阈值</label>
+      <div class="range-row">
+        <input type="range" id="pause" min="0.5" max="5" step="0.5" value="2">
+        <span class="val" id="pauseVal">2.0 秒</span>
+      </div>
+      <div class="tip">相邻语音片段间隔超过该时长时自动插入「……」（停顿越久省略号越多）。</div>
+    </div>
+    <div class="field">
+      <label class="check"><input type="checkbox" id="timestamps"> 在文本中显示时间戳</label>
+    </div>
+    <button id="startBtn" disabled>开始转录</button>
+    <div id="status"></div>
+    <div id="dlbar"><div></div></div>
+  </section>
+  <section class="card" id="resultWrap">
+    <div class="step"><span class="num">3</span><h2>转录结果（可直接编辑与复制）</h2></div>
+    <div id="empty">转录完成后，文本将显示在这里<br>可直接在此编辑、复制</div>
+    <textarea id="text" spellcheck="false"></textarea>
+    <div class="result-bar">
+      <button class="btn primary" id="copyBtn">复制全文</button>
+      <button class="btn" id="downloadTxt">下载 .txt</button>
+      <button class="btn" id="downloadSrt">下载 .srt 字幕</button>
+      <span id="copied">✓ 已复制到剪贴板</span>
+      <span id="meta"></span>
+    </div>
+    <textarea id="srtData" hidden></textarea>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let file = null, direction = "zh", srtText = "", running = false;
+
+// 引导模型保留语气词/口误的初始提示词（按方向选择）
+const PROMPTS = {
+  zh: "以下是普通话现场口译（视译）录音的逐字转写。请完整保留所有语气词和口头语，例如：嗯、呃、啊、哦、那个、就是说、然后、这个，以及拖音，不要总结、不要改写、不要省略。",
+  en: "This is a verbatim transcription of an English audio recording. Preserve all verbal fillers (um, uh, er, hmm, well, like, you know), false starts, repetitions (e.g. 'I I I'), self-corrections, and elongated words (e.g. 'sooo'). Do not paraphrase or remove any disfluencies."
+};
+
+// ============ 转录引擎（自包含，同时用于 Worker 与主线程兜底） ============
+function createEngine() {
+  // 多 CDN 依次尝试：fastly → jsdelivr → npmmirror(国内) → unpkg
+  const CDN_URLS = [
+    "https://fastly.jsdelivr.net/npm/@huggingface/transformers@3.3.1/dist/transformers.min.js",
+    "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.3.1/dist/transformers.min.js",
+    "https://registry.npmmirror.com/@huggingface/transformers/3.3.1/files/dist/transformers.min.js",
+    "https://unpkg.com/@huggingface/transformers@3.3.1/dist/transformers.min.js"
+  ];
+  let lib = null, libDir = null, transcriber = null;
+
+  async function ensureLib() {
+    if (lib) return;
+    let lastErr = null;
+    for (const url of CDN_URLS) {
+      try { lib = await import(url); libDir = url.slice(0, url.lastIndexOf("/") + 1); break; }
+      catch (e) { lastErr = e; lib = null; }
+    }
+    if (!lib) throw new Error("无法加载转录引擎（所有 CDN 均不可达）：" + (lastErr && lastErr.message ? lastErr.message : "网络异常"));
+    lib.env.remoteHost = "https://hf-mirror.com"; // 模型走国内镜像
+    try { lib.env.backends.onnx.wasm.wasmPaths = libDir; } catch (e) {}
+  }
+
+  async function load(model, gpu, onProgress) {
+    await ensureLib();
+    const progress_callback = p => { if (onProgress) onProgress(p); };
+    if (gpu) {
+      try {
+        transcriber = await lib.pipeline("automatic-speech-recognition", model, {
+          device: "webgpu",
+          dtype: { encoder_model: "fp32", decoder_model_merged: "q4" },
+          progress_callback
+        });
+        return "webgpu";
+      } catch (e) { transcriber = null; }
+    }
+    transcriber = await lib.pipeline("automatic-speech-recognition", model, {
+      device: "wasm", dtype: "q8", progress_callback
+    });
+    return "wasm";
+  }
+
+  async function run(audio, language, promptText) {
+    if (!transcriber) throw new Error("模型尚未加载");
+    const opts = {
+      language: language || undefined,
+      return_timestamps: true,
+      chunk_length_s: 30,
+      stride_length_s: 5
+    };
+    // 关键改进：传入 initial prompt 引导模型逐字转写、保留语气词
+    if (promptText && language) {
+      try {
+        const ids = transcriber.tokenizer.get_prompt_ids(promptText, language);
+        return await transcriber(audio, Object.assign({}, opts, { prompt_ids: ids }));
+      } catch (e) { /* 当前版本不支持 prompt 时自动退回普通模式 */ }
+    }
+    return await transcriber(audio, opts);
+  }
+
+  return { load, run };
+}
+
+// ============ Worker 优先，主线程兜底 ============
+let engineCall, mode;
+try {
+  const glue =
+    "const engine=(" + createEngine.toString() + ")();\n" +
+    "self.onmessage=async(e)=>{const m=e.data;try{" +
+    "if(m.type==='load'){const dev=await engine.load(m.model,m.gpu,p=>self.postMessage({type:'progress',data:p}));self.postMessage({type:'ready',device:dev});}" +
+    "else if(m.type==='run'){const out=await engine.run(m.audio,m.language,m.prompt);self.postMessage({type:'result',data:out});}" +
+    "}catch(err){self.postMessage({type:'error',error:err.message||String(err)});}};";
+  const worker = new Worker(URL.createObjectURL(new Blob([glue], { type: "text/javascript" })), { type: "module" });
+  mode = "worker";
+  let activeReject = null;
+  worker.onerror = e => {
+    if (activeReject) { activeReject(new Error(e.message || "Worker 加载失败（可能为 file:// 限制或 CDN 被拦截）")); activeReject = null; }
+  };
+  engineCall = (payload, onProgress) => new Promise((resolve, reject) => {
+    activeReject = err => { activeReject = null; reject(err); };
+    const handler = e => {
+      const m = e.data;
+      if (m.type === "ready" || m.type === "result") { worker.removeEventListener("message", handler); activeReject = null; resolve(m.device || m.data); }
+      else if (m.type === "error") { worker.removeEventListener("message", handler); activeReject = null; reject(new Error(m.error)); }
+      else if (m.type === "progress" && onProgress) onProgress(m.data);
+    };
+    worker.addEventListener("message", handler);
+    worker.postMessage(payload);
+  });
+} catch (err) {
+  mode = "main";
+  const engine = createEngine();
+  engineCall = async (payload, onProgress) => {
+    if (payload.type === "load") return await engine.load(payload.model, payload.gpu, onProgress);
+    if (payload.type === "run") return await engine.run(payload.audio, payload.language, payload.prompt);
+  };
+}
+
+function friendly(msg) {
+  if (/fetch|network|Failed|CDN/i.test(msg))
+    return "网络加载失败：无法连接 CDN 或模型镜像源。请检查网络后重试，或切换网络环境。";
+  return msg;
+}
+
+// ============ 音频解码 + 重采样 16kHz ============
+async function loadAudio(f) {
+  const buf = await f.arrayBuffer();
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const decoded = await ctx.decodeAudioData(buf);
+  let data;
+  if (decoded.numberOfChannels > 1) {
+    const chans = [];
+    for (let c = 0; c < decoded.numberOfChannels; c++) chans.push(decoded.getChannelData(c));
+    data = new Float32Array(decoded.length);
+    for (let i = 0; i < decoded.length; i++) {
+      let s = 0;
+      for (const ch of chans) s += ch[i];
+      data[i] = s / chans.length;
+    }
+  } else data = decoded.getChannelData(0);
+  const target = 16000, ratio = decoded.sampleRate / target;
+  const outLen = Math.floor(data.length / ratio);
+  const resampled = new Float32Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const pos = i * ratio, lo = Math.floor(pos), hi = Math.min(lo + 1, data.length - 1);
+    resampled[i] = data[lo] + (data[hi] - data[lo]) * (pos - lo);
+  }
+  ctx.close();
+  return resampled;
+}
+
+// ============ UI ============
+const drop = $("drop"), fileInput = $("file");
+drop.onclick = () => fileInput.click();
+fileInput.onchange = () => setFile(fileInput.files[0]);
+drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); setFile(e.dataTransfer.files[0]); };
+
+function setFile(f) {
+  if (!f) return;
+  file = f;
+  $("fileInfo").style.display = "block";
+  $("fileInfo").textContent = "已选择：" + f.name + "（" + (f.size / 1048576).toFixed(1) + " MB）";
+  $("player").src = URL.createObjectURL(f);
+  $("player").style.display = "block";
+  $("startBtn").disabled = false;
+}
+
+$("direction").addEventListener("click", e => {
+  const btn = e.target.closest("button"); if (!btn) return;
+  direction = btn.dataset.v;
+  [...$("direction").children].forEach(b => b.classList.toggle("active", b === btn));
+});
+
+$("pause").oninput = e => $("pauseVal").textContent = parseFloat(e.target.value).toFixed(1) + " 秒";
+
+const hasGPU = !!navigator.gpu;
+$("gpuTip").textContent = hasGPU
+  ? "✓ 检测到 WebGPU 加速（Chrome/Edge），速度快，可使用 large-v3-turbo 获得最佳语气词保留效果"
+  : "当前浏览器无 WebGPU，将使用 CPU（较慢），建议选 small 及以下模型";
+
+const dlFiles = {};
+function onProgress(p) {
+  if (p.status === "progress" && p.file && p.total) {
+    dlFiles[p.file] = p.progress;
+    const vals = Object.values(dlFiles);
+    const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+    $("dlbar").style.display = "block";
+    $("dlbar").firstElementChild.style.width = avg + "%";
+    $("status").textContent = "正在下载模型（首次使用）…" + avg.toFixed(0) + "%，完成后自动开始转录";
+  }
+}
+
+function fmtTs(sec, comma) {
+  sec = Math.max(0, sec || 0);
+  const ms = Math.round(sec * 1000);
+  const pad = (n, w) => String(n).padStart(w, "0");
+  return pad(Math.floor(ms / 3600000), 2) + ":" + pad(Math.floor(ms % 3600000 / 60000), 2) + ":" +
+    pad(Math.floor(ms % 60000 / 1000), 2) + (comma ? "," : ".") + pad(ms % 1000, 3);
+}
+
+function buildOutput(chunks, pause, showTs) {
+  const parts = [];
+  let prevEnd = null, n = 0;
+  const srt = [];
+  for (const c of chunks) {
+    const ts = c.timestamp || [null, null];
+    const st = ts[0], en = ts[1];
+    const text = (c.text || "").trim();
+    if (!text) { if (en != null) prevEnd = en; continue; }
+    if (prevEnd != null && st != null && st - prevEnd >= pause) {
+      const gap = st - prevEnd;
+      parts.push("……".repeat(Math.max(1, Math.floor(gap / (pause + 1)) + 1)));
+    }
+    parts.push(showTs && st != null ? "[" + fmtTs(st, false) + "] " + text : text);
+    n++;
+    srt.push(n + "\n" + fmtTs(st, true) + " --> " + fmtTs(en != null ? en : st, true) + "\n" + text + "\n");
+    if (en != null) prevEnd = en;
+  }
+  return { text: parts.join("\n"), srt: srt.join("\n"), n };
+}
+
+$("startBtn").onclick = async () => {
+  if (!file || running) return;
+  running = true;
+  const btn = $("startBtn"), st = $("status");
+  btn.disabled = true;
+  st.className = "";
+  st.textContent = "正在解码音频…";
+  $("dlbar").style.display = "none";
+  dlFilesCount = 0;
+  for (const k in dlFiles) delete dlFiles[k];
+
+  try {
+    const audio = await loadAudio(file);
+    const model = $("model").value;
+
+    if (model.includes("large") && !hasGPU) {
+      throw new Error("large-v3-turbo 需要 WebGPU（Chrome / Edge 浏览器）支持，请更换浏览器或改用 small 模型");
+    }
+
+    st.textContent = "正在加载模型…";
+    const device = await engineCall({ type: "load", model, gpu: hasGPU }, onProgress);
+
+    st.textContent = (device === "webgpu" ? "GPU 加速中" : "CPU 模式（较慢）") + "，正在转录，请耐心等待…";
+    const t0 = performance.now();
+    // 合并内置提示词与用户自定义要求
+    const custom = $("customPrompt").value.trim();
+    const prompt = direction === "auto"
+      ? null
+      : PROMPTS[direction] + (custom ? "\n" + custom : "");
+    const out = await engineCall({
+      type: "run", audio,
+      language: direction === "auto" ? null : direction,
+      prompt
+    });
+
+    const secs = (performance.now() - t0) / 1000;
+    const result = buildOutput(out.chunks || [], parseFloat($("pause").value), $("timestamps").checked);
+    srtText = result.srt;
+    $("empty").style.display = "none";
+    const ta = $("text");
+    ta.style.display = "block";
+    ta.value = result.text;
+    $("meta").textContent = result.n + " 段 · 耗时 " + Math.round(secs) + " 秒";
+    st.className = "ok";
+    st.textContent = "✓ 转录完成（结果仅保存在本机，不上传任何数据）";
+  } catch (err) {
+    st.className = "err";
+    st.textContent = "✗ " + friendly(err.message || String(err));
+  } finally {
+    $("dlbar").style.display = "none";
+    btn.disabled = false;
+    running = false;
+  }
+};
+
+$("copyBtn").onclick = async () => {
+  const text = $("text").value;
+  if (!text) return;
+  try { await navigator.clipboard.writeText(text); }
+  catch { $("text").select(); document.execCommand("copy"); }
+  const c = $("copied"); c.style.display = "inline";
+  setTimeout(() => c.style.display = "none", 2000);
+};
+function download(content, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([content], { type: "text/plain;charset=utf-8" }));
+  a.download = name; a.click();
+}
+$("downloadTxt").onclick = () => { const t = $("text").value; if (t) download(t, "transcript.txt"); };
+$("downloadSrt").onclick = () => { if (srtText) download(srtText, "transcript.srt"); };
+</script>
+</body>
+</html>
